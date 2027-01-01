@@ -1,3 +1,4 @@
+
 package com.tiktok.translator
 
 import android.accessibilityservice.AccessibilityService
@@ -29,7 +30,7 @@ class CommentAccessibilityService : AccessibilityService() {
 
     private var overlay: LinearLayout? = null
     private var resultText: TextView? = null
-    private var params: WindowManager.LayoutParams? = null
+    private var overlayParams: WindowManager.LayoutParams? = null
 
     private var manuallyClosed = false
 
@@ -147,13 +148,14 @@ class CommentAccessibilityService : AccessibilityService() {
         resultText?.text = content
 
         try {
-            if (overlay?.parent == null) {
-                windowManager?.addView(overlay, params)
+            val view = overlay ?: return
+            val params = overlayParams ?: return
+
+            if (!view.isAttachedToWindow) {
+                windowManager?.addView(view, params)
             } else {
-                overlay?.visibility = View.VISIBLE
-                params?.let {
-                    windowManager?.updateViewLayout(overlay, it)
-                }
+                view.visibility = View.VISIBLE
+                windowManager?.updateViewLayout(view, params)
             }
         } catch (_: Exception) {
         }
@@ -172,7 +174,7 @@ class CommentAccessibilityService : AccessibilityService() {
         }
 
         val title = TextView(this).apply {
-            text = "英文原文 + 中文翻译  ·  按住可拖动"
+            text = "英文原文 + 中文翻译 · 按住可拖动"
             textSize = 13f
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
@@ -186,7 +188,6 @@ class CommentAccessibilityService : AccessibilityService() {
             text = "×"
             textSize = 22f
             setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 0)
             minWidth = dp(42)
             minimumWidth = dp(42)
             minHeight = dp(42)
@@ -194,9 +195,11 @@ class CommentAccessibilityService : AccessibilityService() {
 
             setOnClickListener {
                 manuallyClosed = true
+
                 try {
-                    if (overlay?.parent != null) {
-                        windowManager?.removeView(overlay)
+                    val view = overlay
+                    if (view != null && view.isAttachedToWindow) {
+                        windowManager?.removeView(view)
                     }
                 } catch (_: Exception) {
                 }
@@ -217,7 +220,7 @@ class CommentAccessibilityService : AccessibilityService() {
 
         val screenWidth = resources.displayMetrics.widthPixels
 
-        val layoutParams = WindowManager.LayoutParams(
+        val params = WindowManager.LayoutParams(
             (screenWidth * 0.85f).toInt(),
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -226,9 +229,9 @@ class CommentAccessibilityService : AccessibilityService() {
             PixelFormat.TRANSLUCENT
         )
 
-        layoutParams.gravity = Gravity.TOP or Gravity.START
-        layoutParams.x = dp(12)
-        layoutParams.y = dp(160)
+        params.gravity = Gravity.TOP or Gravity.START
+        params.x = dp(12)
+        params.y = dp(160)
 
         var lastX = 0f
         var lastY = 0f
@@ -242,27 +245,27 @@ class CommentAccessibilityService : AccessibilityService() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
-                    val newX = (layoutParams.x +
-                        event.rawX - lastX).toInt()
+                    params.x = (
+                        params.x + event.rawX - lastX
+                    ).toInt().coerceAtLeast(0)
 
-                    val newY = (layoutParams.y +
-                        event.rawY - lastY).toInt()
-
-                    layoutParams.x = newX.coerceAtLeast(0)
-                    layoutParams.y = newY.coerceAtLeast(0)
+                    params.y = (
+                        params.y + event.rawY - lastY
+                    ).toInt().coerceAtLeast(0)
 
                     lastX = event.rawX
                     lastY = event.rawY
 
                     try {
-                        if (container.parent != null) {
+                        if (container.isAttachedToWindow) {
                             windowManager?.updateViewLayout(
                                 container,
-                                layoutParams
+                                params
                             )
                         }
                     } catch (_: Exception) {
                     }
+
                     true
                 }
 
@@ -272,7 +275,7 @@ class CommentAccessibilityService : AccessibilityService() {
 
         overlay = container
         resultText = text
-        params = layoutParams
+        overlayParams = params
     }
 
     override fun onInterrupt() {
@@ -282,8 +285,9 @@ class CommentAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(scanTask)
 
         try {
-            if (overlay?.parent != null) {
-                windowManager?.removeView(overlay)
+            val view = overlay
+            if (view != null && view.isAttachedToWindow) {
+                windowManager?.removeView(view)
             }
         } catch (_: Exception) {
         }
