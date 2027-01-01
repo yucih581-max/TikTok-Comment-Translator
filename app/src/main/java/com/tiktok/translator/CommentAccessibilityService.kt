@@ -28,9 +28,9 @@ class CommentAccessibilityService : AccessibilityService() {
     private var modelReady = false
     private var windowManager: WindowManager? = null
 
-    private var overlay: LinearLayout? = null
+    private var translationPanel: LinearLayout? = null
     private var resultText: TextView? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
+    private var panelParams: WindowManager.LayoutParams? = null
 
     private var manuallyClosed = false
 
@@ -58,6 +58,8 @@ class CommentAccessibilityService : AccessibilityService() {
         )?.addOnSuccessListener {
             modelReady = true
             scanScreen()
+        }?.addOnFailureListener {
+            modelReady = false
         }
     }
 
@@ -141,27 +143,28 @@ class CommentAccessibilityService : AccessibilityService() {
     private fun showTranslation(content: String) {
         if (content.isBlank() || manuallyClosed) return
 
-        if (overlay == null) {
-            createOverlay()
+        if (translationPanel == null) {
+            createTranslationPanel()
         }
 
         resultText?.text = content
 
         try {
-            val view = overlay ?: return
-            val params = overlayParams ?: return
+            val panel = translationPanel ?: return
+            val params = panelParams ?: return
 
-            if (!view.isAttachedToWindow) {
-                windowManager?.addView(view, params)
+            if (!panel.isAttachedToWindow) {
+                windowManager?.addView(panel, params)
             } else {
-                view.visibility = View.VISIBLE
-                windowManager?.updateViewLayout(view, params)
+                panel.visibility = View.VISIBLE
+                windowManager?.updateViewLayout(panel, params)
             }
         } catch (_: Exception) {
         }
     }
 
-    private fun createOverlay() {
+    private fun createTranslationPanel() {
+
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(10), dp(14), dp(12))
@@ -177,6 +180,7 @@ class CommentAccessibilityService : AccessibilityService() {
             text = "英文原文 + 中文翻译 · 按住可拖动"
             textSize = 13f
             setTextColor(Color.WHITE)
+
             layoutParams = LinearLayout.LayoutParams(
                 0,
                 dp(42),
@@ -197,9 +201,10 @@ class CommentAccessibilityService : AccessibilityService() {
                 manuallyClosed = true
 
                 try {
-                    val view = overlay
-                    if (view != null && view.isAttachedToWindow) {
-                        windowManager?.removeView(view)
+                    val panel = translationPanel
+
+                    if (panel != null && panel.isAttachedToWindow) {
+                        windowManager?.removeView(panel)
                     }
                 } catch (_: Exception) {
                 }
@@ -237,7 +242,9 @@ class CommentAccessibilityService : AccessibilityService() {
         var lastY = 0f
 
         header.setOnTouchListener { _, event ->
+
             when (event.action) {
+
                 MotionEvent.ACTION_DOWN -> {
                     lastX = event.rawX
                     lastY = event.rawY
@@ -245,6 +252,7 @@ class CommentAccessibilityService : AccessibilityService() {
                 }
 
                 MotionEvent.ACTION_MOVE -> {
+
                     params.x = (
                         params.x + event.rawX - lastX
                     ).toInt().coerceAtLeast(0)
@@ -273,9 +281,9 @@ class CommentAccessibilityService : AccessibilityService() {
             }
         }
 
-        overlay = container
+        translationPanel = container
         resultText = text
-        overlayParams = params
+        panelParams = params
     }
 
     override fun onInterrupt() {
@@ -285,14 +293,16 @@ class CommentAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(scanTask)
 
         try {
-            val view = overlay
-            if (view != null && view.isAttachedToWindow) {
-                windowManager?.removeView(view)
+            val panel = translationPanel
+
+            if (panel != null && panel.isAttachedToWindow) {
+                windowManager?.removeView(panel)
             }
         } catch (_: Exception) {
         }
 
         translator?.close()
+
         super.onDestroy()
     }
 }
