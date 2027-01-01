@@ -1,4 +1,3 @@
-
 package com.tiktok.translator
 
 import android.accessibilityservice.AccessibilityService
@@ -10,7 +9,11 @@ import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -23,7 +26,12 @@ class CommentAccessibilityService : AccessibilityService() {
     private var translator: Translator? = null
     private var modelReady = false
     private var windowManager: WindowManager? = null
-    private var overlay: TextView? = null
+
+    private var overlay: LinearLayout? = null
+    private var resultText: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+
+    private var manuallyClosed = false
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -60,7 +68,7 @@ class CommentAccessibilityService : AccessibilityService() {
     }
 
     private fun scanScreen() {
-        if (!modelReady) return
+        if (!modelReady || manuallyClosed) return
 
         val root = rootInActiveWindow ?: return
         val comments = mutableListOf<String>()
@@ -109,9 +117,9 @@ class CommentAccessibilityService : AccessibilityService() {
 
             currentTranslator.translate(original)
                 .addOnSuccessListener { translated ->
-                    output.append("原文：")
+                    output.append("英文原文：")
                         .append(original)
-                        .append("\n中文：")
+                        .append("\n中文翻译：")
                         .append(translated)
                         .append("\n\n")
 
@@ -125,40 +133,146 @@ class CommentAccessibilityService : AccessibilityService() {
         translateNext(0)
     }
 
+    private fun dp(value: Int): Int {
+        return (value * resources.displayMetrics.density).toInt()
+    }
+
     private fun showTranslation(content: String) {
-        if (content.isBlank()) return
+        if (content.isBlank() || manuallyClosed) return
 
         if (overlay == null) {
-            overlay = TextView(this).apply {
-                setTextColor(Color.WHITE)
-                textSize = 15f
-                setPadding(24, 20, 24, 20)
-                setBackgroundColor(Color.rgb(35, 35, 35))
-            }
+            createOverlay()
         }
 
-        overlay?.text = content
-
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        )
-
-        params.gravity = Gravity.BOTTOM
-        params.y = 100
+        resultText?.text = content
 
         try {
             if (overlay?.parent == null) {
                 windowManager?.addView(overlay, params)
             } else {
-                windowManager?.updateViewLayout(overlay, params)
+                overlay?.visibility = View.VISIBLE
+                params?.let {
+                    windowManager?.updateViewLayout(overlay, it)
+                }
             }
         } catch (_: Exception) {
         }
+    }
+
+    private fun createOverlay() {
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+            setBackgroundColor(Color.argb(215, 35, 35, 35))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val title = TextView(this).apply {
+            text = "英文原文 + 中文翻译  ·  按住可拖动"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                dp(42),
+                1f
+            )
+        }
+
+        val closeButton = Button(this).apply {
+            text = "×"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 0)
+            minWidth = dp(42)
+            minimumWidth = dp(42)
+            minHeight = dp(42)
+            minimumHeight = dp(42)
+
+            setOnClickListener {
+                manuallyClosed = true
+                try {
+                    if (overlay?.parent != null) {
+                        windowManager?.removeView(overlay)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        header.addView(title)
+        header.addView(closeButton)
+
+        val text = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, 0)
+        }
+
+        container.addView(header)
+        container.addView(text)
+
+        val screenWidth = resources.displayMetrics.widthPixels
+
+        val layoutParams = WindowManager.LayoutParams(
+            (screenWidth * 0.85f).toInt(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+
+        layoutParams.gravity = Gravity.TOP or Gravity.START
+        layoutParams.x = dp(12)
+        layoutParams.y = dp(160)
+
+        var lastX = 0f
+        var lastY = 0f
+
+        header.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val newX = (layoutParams.x +
+                        event.rawX - lastX).toInt()
+
+                    val newY = (layoutParams.y +
+                        event.rawY - lastY).toInt()
+
+                    layoutParams.x = newX.coerceAtLeast(0)
+                    layoutParams.y = newY.coerceAtLeast(0)
+
+                    lastX = event.rawX
+                    lastY = event.rawY
+
+                    try {
+                        if (container.parent != null) {
+                            windowManager?.updateViewLayout(
+                                container,
+                                layoutParams
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                    true
+                }
+
+                else -> true
+            }
+        }
+
+        overlay = container
+        resultText = text
+        params = layoutParams
     }
 
     override fun onInterrupt() {
